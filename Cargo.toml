@@ -1,6 +1,6 @@
 [package]
 name = "mac_address"
-version = "1.2.1"
+version = "1.2.2"
 authors = ["repnop <repnop@repnop.dev>"]
 edition = "2018"
 description = "Cross-platform retrieval of a network interface MAC address."
