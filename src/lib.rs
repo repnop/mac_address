@@ -160,26 +160,29 @@ impl std::str::FromStr for MacAddress {
             return Err(MacParseError::InvalidLength);
         }
 
+        let parse_hex_pair = |pair: &str| -> Result<u8, MacParseError> {
+            if !pair.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(MacParseError::InvalidDigit);
+            }
+            Ok(u8::from_str_radix(pair, 16)?)
+        };
+
         match input.len() {
             // MAC address with separators, e.g. 00:11:22:33:44:55
             17 => {
-                array
-                    .iter_mut()
-                    .zip(input.split(|c| c == ':' || c == '-'))
-                    .try_for_each::<_, Result<(), MacParseError>>(|(b, s)| {
-                        *b = u8::from_str_radix(s, 16)?;
-                        Ok(())
-                    })?;
+                let bytes = input.as_bytes();
+                for (i, slot) in array.iter_mut().enumerate() {
+                    if i < 5 && !matches!(bytes[i * 3 + 2], b':' | b'-') {
+                        return Err(MacParseError::InvalidDigit);
+                    }
+                    *slot = parse_hex_pair(&input[i * 3..i * 3 + 2])?;
+                }
             }
             // MAC address without separators, e.g. 001122334455
             12 => {
-                array
-                    .iter_mut()
-                    .zip((0..6).map(|i| &input[i * 2..=i * 2 + 1]))
-                    .try_for_each::<_, Result<(), MacParseError>>(|(b, s)| {
-                        *b = u8::from_str_radix(s, 16)?;
-                        Ok(())
-                    })?;
+                for (i, slot) in array.iter_mut().enumerate() {
+                    *slot = parse_hex_pair(&input[i * 2..i * 2 + 2])?;
+                }
             }
             _ => return Err(MacParseError::InvalidLength),
         }
@@ -206,7 +209,7 @@ impl std::convert::TryFrom<std::borrow::Cow<'_, str>> for MacAddress {
 
 impl std::fmt::Display for MacAddress {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        let _ = write!(
+        write!(
             f,
             "{:<02X}:{:<02X}:{:<02X}:{:<02X}:{:<02X}:{:<02X}",
             self.bytes[0],
@@ -215,9 +218,7 @@ impl std::fmt::Display for MacAddress {
             self.bytes[3],
             self.bytes[4],
             self.bytes[5]
-        );
-
-        Ok(())
+        )
     }
 }
 
@@ -328,6 +329,25 @@ mod tests {
             let name = name_by_mac_address(&mac).unwrap().unwrap();
             let mac2 = mac_address_by_name(&name).unwrap().unwrap();
             assert_eq!(mac, mac2);
+        }
+    }
+
+    #[test]
+    fn parse_rejects_malformed_17_and_12_char_inputs() {
+        let malformed = [
+            "00000000000000001", // 17 chars, no separators
+            "1:2:3:4:5:6::::::", // 17 chars, trailing separators
+            "1:2:3:4:5:6:7:8:9", // 17 chars, 9 single-digit octets
+            "000001:02:03:04:5", // 17 chars, only 5 octets
+            "+0:+1:+2:+3:+4:+5", // 17 chars, leading '+' signs
+            "+0+1+2+3+4+5",      // 12 chars, leading '+' signs
+        ];
+        for s in malformed {
+            assert_eq!(
+                s.parse::<MacAddress>(),
+                Err(MacParseError::InvalidDigit),
+                "expected InvalidDigit for {s:?}"
+            );
         }
     }
 }
